@@ -142,6 +142,7 @@
       <select id="subnetSel"></select>
       <input id="scanRange" placeholder="192.168.1.1-254 ou 192.168.1.0/24" style="width:260px">
       <button class="btn primary" id="btnScan">Procurar</button>
+      <button class="btn" id="btnScanClear" title="Limpar a lista de resultados">Limpar</button>
       <div class="progress"><div id="scanBar"></div></div>
       <span class="muted" id="scanInfo"></span>
     </div>
@@ -413,6 +414,10 @@ $('#btnScan').onclick = async () => {
   try { await api('POST', '/api/scan', { range: $('#scanRange').value }); pollScan(); }
   catch (e) { toast(e.message); }
 };
+$('#btnScanClear').onclick = async () => {
+  try { await api('POST', '/api/scan/clear'); } catch (e) { toast(e.message); }
+  pollScan();
+};
 async function pollScan() {
   clearTimeout(scanTimer);
   try { lastScan = await api('GET', '/api/scan'); renderScan(lastScan); } catch (e) {}
@@ -422,6 +427,7 @@ function renderScan(s) {
   if (!s) return;
   $('#btnScan').textContent = s.running ? 'Parar' : 'Procurar';
   $('#btnScan').classList.toggle('primary', !s.running);
+  $('#btnScanClear').disabled = !s.results.length && !s.total;
   $('#scanBar').style.width = s.total ? (100 * s.done / s.total) + '%' : '0';
   $('#scanInfo').textContent = s.total ? `${s.done}/${s.total} IPs · ${s.results.length} encontrados` : '';
   const mon = s.monitored || {};

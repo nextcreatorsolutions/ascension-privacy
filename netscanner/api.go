@@ -66,6 +66,11 @@ func (a *API) Register(mux *http.ServeMux) {
 		writeJSON(w, map[string]bool{"ok": true})
 	}))
 
+	mux.HandleFunc("POST /api/scan/clear", a.auth(func(w http.ResponseWriter, r *http.Request) {
+		a.scan.Clear()
+		writeJSON(w, map[string]bool{"ok": true})
+	}))
+
 	// ---- Scanner de portas
 	mux.HandleFunc("POST /api/ports", a.auth(func(w http.ResponseWriter, r *http.Request) {
 		var req struct {

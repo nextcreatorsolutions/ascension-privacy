@@ -46,6 +46,17 @@ func (j *ScanJob) Stop() {
 	}
 }
 
+// Limpa os resultados do último varrimento (pára-o se ainda estiver a correr).
+func (j *ScanJob) Clear() {
+	j.mu.Lock()
+	defer j.mu.Unlock()
+	if j.Running && j.stop != nil {
+		close(j.stop)
+		j.stop = nil
+	}
+	j.Total, j.Done, j.Error, j.Results = 0, 0, "", nil
+}
+
 func (j *ScanJob) Start(spec string) error {
 	ips, err := parseRange(spec)
 	if err != nil {
@@ -77,6 +88,10 @@ func (j *ScanJob) Start(spec string) error {
 				defer func() { <-sem }()
 				r := probeHost(ip, self)
 				j.mu.Lock()
+				if j.Total == 0 { // lista foi limpa
+					j.mu.Unlock()
+					return
+				}
 				j.Done++
 				if r != nil {
 					j.Results = append(j.Results, *r)
