@@ -1,0 +1,492 @@
+<!DOCTYPE html>
+<html lang="pt">
+<head>
+<meta charset="utf-8">
+<title>NetScanner</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Ccircle cx='16' cy='16' r='14' fill='%2322c55e'/%3E%3Ccircle cx='16' cy='16' r='6' fill='%23062'/%3E%3C/svg%3E">
+<style>
+  :root {
+    --bg: #0f1419; --panel: #161c23; --panel2: #1c242d; --line: #26303b;
+    --text: #e6edf3; --muted: #8b98a5; --accent: #3b82f6;
+    --up: #22c55e; --down: #ef4444; --unk: #6b7280; --paused: #f59e0b;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; }
+  body { background: var(--bg); color: var(--text); font: 14px/1.4 "Segoe UI", system-ui, sans-serif; display: flex; flex-direction: column; }
+  header { display: flex; align-items: center; gap: 24px; padding: 0 20px; background: var(--panel); border-bottom: 1px solid var(--line); height: 54px; flex: none; }
+  header h1 { font-size: 17px; margin: 0; font-weight: 600; display: flex; align-items: center; gap: 8px; }
+  header h1 .logo { width: 14px; height: 14px; border-radius: 50%; background: var(--up); box-shadow: 0 0 10px var(--up); }
+  nav { display: flex; gap: 4px; height: 100%; }
+  nav button { background: none; border: 0; color: var(--muted); font: inherit; padding: 0 16px; cursor: pointer; border-bottom: 2px solid transparent; }
+  nav button:hover { color: var(--text); }
+  nav button.active { color: var(--text); border-bottom-color: var(--accent); }
+  header .summary { margin-left: auto; color: var(--muted); display: flex; gap: 16px; }
+  header .summary b { color: var(--text); }
+  main { flex: 1; overflow: auto; padding: 20px; }
+  section { display: none; }
+  section.active { display: block; }
+
+  .toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 12px 14px; margin-bottom: 16px; }
+  .toolbar .sep { width: 1px; align-self: stretch; background: var(--line); margin: 0 4px; }
+  .toolbar label { color: var(--muted); }
+  input, select { background: var(--panel2); color: var(--text); border: 1px solid var(--line); border-radius: 6px; padding: 7px 10px; font: inherit; outline: none; }
+  input:focus, select:focus { border-color: var(--accent); }
+  input.num { width: 70px; }
+  .btn { background: var(--panel2); color: var(--text); border: 1px solid var(--line); border-radius: 6px; padding: 7px 14px; font: inherit; cursor: pointer; white-space: nowrap; }
+  .btn:hover { border-color: #3a4756; background: #222c37; }
+  .btn.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+  .btn.primary:hover { background: #2f6fd8; }
+  .btn.danger { color: #fca5a5; }
+  .btn.small { padding: 4px 10px; font-size: 13px; }
+  .btn:disabled { opacity: .5; cursor: default; }
+
+  table { width: 100%; border-collapse: separate; border-spacing: 0 6px; }
+  th { text-align: left; color: var(--muted); font-weight: 500; font-size: 12px; text-transform: uppercase; letter-spacing: .04em; padding: 4px 12px; }
+  td { background: var(--panel); padding: 10px 12px; border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); vertical-align: middle; }
+  td:first-child { border-left: 1px solid var(--line); border-radius: 10px 0 0 10px; }
+  td:last-child { border-right: 1px solid var(--line); border-radius: 0 10px 10px 0; }
+  tr.dev td:first-child { border-left: 4px solid var(--unk); }
+  tr.dev.up td:first-child { border-left-color: var(--up); }
+  tr.dev.down td:first-child { border-left-color: var(--down); }
+  tr.dev.paused td:first-child { border-left-color: var(--paused); }
+  tr.dev.up td { background: linear-gradient(90deg, rgba(34,197,94,.10), var(--panel) 40%); }
+  tr.dev.down td { background: linear-gradient(90deg, rgba(239,68,68,.12), var(--panel) 40%); }
+  tr.dev.up td + td, tr.dev.down td + td { background: var(--panel); }
+  .mono { font-family: Consolas, "Cascadia Mono", monospace; font-size: 13px; }
+  .muted { color: var(--muted); }
+  .right { text-align: right; }
+
+  .dot { width: 18px; height: 18px; border-radius: 50%; background: var(--unk); display: inline-block; position: relative; vertical-align: middle; }
+  .dot.up { background: var(--up); box-shadow: 0 0 0 4px rgba(34,197,94,.18), 0 0 14px rgba(34,197,94,.7); }
+  .dot.down { background: var(--down); box-shadow: 0 0 0 4px rgba(239,68,68,.18), 0 0 14px rgba(239,68,68,.6); }
+  .dot.paused { background: var(--paused); }
+  .dot.unknown { animation: blink 1s infinite; }
+  .dot.small { width: 12px; height: 12px; }
+  .dot.pulse::after { content: ""; position: absolute; inset: 0; border-radius: 50%; border: 2px solid currentColor; animation: ping .9s ease-out; }
+  .dot.up.pulse { color: var(--up); } .dot.down.pulse { color: var(--down); }
+  @keyframes ping { from { transform: scale(1); opacity: .9; } to { transform: scale(2.4); opacity: 0; } }
+  @keyframes blink { 50% { opacity: .35; } }
+
+  .name-input { background: transparent; border: 1px solid transparent; font-weight: 600; font-size: 15px; width: 100%; min-width: 160px; padding: 5px 8px; }
+  .name-input:hover { border-color: var(--line); }
+  .name-input:focus { background: var(--panel2); border-color: var(--accent); }
+  .ip-input { background: transparent; border: 1px solid transparent; width: 135px; padding: 5px 8px; }
+  .ip-input:hover { border-color: var(--line); }
+  .ip-input:focus { background: var(--panel2); }
+  .actions { display: flex; gap: 6px; justify-content: flex-end; }
+  .status-text.up { color: var(--up); } .status-text.down { color: var(--down); } .status-text.paused { color: var(--paused); }
+
+  .empty { text-align: center; color: var(--muted); padding: 50px 20px; border: 1px dashed var(--line); border-radius: 10px; }
+  .progress { flex: 1; min-width: 160px; height: 8px; background: var(--panel2); border-radius: 4px; overflow: hidden; }
+  .progress > div { height: 100%; width: 0; background: var(--accent); transition: width .2s; }
+  .tag { display: inline-block; padding: 2px 8px; border-radius: 999px; background: rgba(59,130,246,.15); color: #93c5fd; font-size: 12px; }
+  .tag.green { background: rgba(34,197,94,.15); color: #86efac; }
+  .ports-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 10px; }
+  .port { background: var(--panel); border: 1px solid var(--line); border-left: 4px solid var(--up); border-radius: 8px; padding: 10px 12px; display: flex; justify-content: space-between; align-items: center; }
+  .port b { font-size: 16px; }
+  .port a { color: #93c5fd; font-size: 12px; }
+
+  .modal-bg { position: fixed; inset: 0; background: rgba(0,0,0,.55); display: none; align-items: center; justify-content: center; z-index: 10; }
+  .modal-bg.show { display: flex; }
+  .modal { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 22px; width: 420px; max-width: 92vw; }
+  .modal h3 { margin: 0 0 14px; }
+  .modal .field { display: flex; flex-direction: column; gap: 5px; margin-bottom: 12px; }
+  .modal .field label { color: var(--muted); font-size: 13px; }
+  .modal .row { display: flex; gap: 8px; justify-content: flex-end; margin-top: 6px; }
+  .toast { position: fixed; bottom: 20px; left: 50%; transform: translateX(-50%); background: #2a1215; border: 1px solid #7f1d1d; color: #fecaca; padding: 10px 16px; border-radius: 8px; display: none; z-index: 20; max-width: 80vw; }
+  .toast.ok { background: #0f2a18; border-color: #166534; color: #bbf7d0; }
+  .hint { color: var(--muted); font-size: 12px; margin-top: 14px; }
+  .drag { cursor: grab; color: var(--muted); user-select: none; padding-right: 4px; }
+  tr.dragging td { opacity: .5; }
+</style>
+</head>
+<body>
+<header>
+  <h1><span class="logo"></span>NetScanner</h1>
+  <nav>
+    <button data-tab="monitor" class="active">Monitorização</button>
+    <button data-tab="scan">Scanner IP</button>
+    <button data-tab="ports">Scanner de Portas</button>
+  </nav>
+  <div class="summary" id="summary"></div>
+</header>
+
+<main>
+  <!-- ============ MONITORIZAÇÃO ============ -->
+  <section id="tab-monitor" class="active">
+    <div class="toolbar">
+      <button class="btn primary" id="btnAdd">+ Adicionar dispositivo</button>
+      <div class="sep"></div>
+      <label>Ping a todos de</label>
+      <input type="number" class="num" id="allInterval" min="1" value="5"> <label>segundos</label>
+      <button class="btn" id="btnAllInterval">Aplicar a todos</button>
+    </div>
+    <table id="devTable">
+      <thead><tr>
+        <th style="width:60px">Estado</th><th>Nome</th><th>IP</th><th>MAC</th>
+        <th>Ping a cada</th><th>Latência</th><th>Desde</th><th>Visto pela última vez</th><th></th>
+      </tr></thead>
+      <tbody></tbody>
+    </table>
+    <div class="empty" id="devEmpty" style="display:none">
+      Ainda não há dispositivos na lista.<br>Use o <b>Scanner IP</b> para encontrar dispositivos na rede e clique em <b>Monitorizar</b>, ou adicione um manualmente.
+    </div>
+    <div class="hint">Clique no nome ou no IP para editar. Os dispositivos são identificados pelo MAC: se o IP mudar (DHCP), é actualizado automaticamente quando o dispositivo aparecer na tabela ARP. Arraste ⋮⋮ para reordenar.</div>
+  </section>
+
+  <!-- ============ SCANNER IP ============ -->
+  <section id="tab-scan">
+    <div class="toolbar">
+      <label>Rede</label>
+      <select id="subnetSel"></select>
+      <input id="scanRange" placeholder="192.168.1.1-254 ou 192.168.1.0/24" style="width:260px">
+      <button class="btn primary" id="btnScan">Procurar</button>
+      <div class="progress"><div id="scanBar"></div></div>
+      <span class="muted" id="scanInfo"></span>
+    </div>
+    <table id="scanTable">
+      <thead><tr>
+        <th style="width:50px"></th><th>IP</th><th>Nome (DNS)</th><th>MAC</th><th>Latência</th><th></th>
+      </tr></thead>
+      <tbody></tbody>
+    </table>
+    <div class="empty" id="scanEmpty">Escolha a rede e clique em <b>Procurar</b>.</div>
+    <div class="hint">Verde = respondeu ao ping. Vermelho = não respondeu ao ping mas foi encontrado por ARP (normalmente firewall a bloquear ping — p.ex. PCs Windows).</div>
+  </section>
+
+  <!-- ============ SCANNER DE PORTAS ============ -->
+  <section id="tab-ports">
+    <div class="toolbar">
+      <label>IP / host</label>
+      <input id="portIP" placeholder="192.168.1.1" style="width:170px">
+      <label>Portas</label>
+      <input id="portList" style="width:300px">
+      <select id="portPreset">
+        <option value="common">Comuns</option>
+        <option value="1-1024">1–1024</option>
+        <option value="1-10000">1–10000</option>
+        <option value="1-65535">Todas (1–65535)</option>
+        <option value="80,443,8080,8443">Web</option>
+        <option value="custom">Personalizado</option>
+      </select>
+      <label>Timeout</label>
+      <input type="number" class="num" id="portTimeout" value="600" min="50"> <label>ms</label>
+      <button class="btn primary" id="btnPorts">Analisar</button>
+    </div>
+    <div class="toolbar" style="padding:10px 14px">
+      <div class="progress"><div id="portBar"></div></div>
+      <span class="muted" id="portInfo">Pronto.</span>
+    </div>
+    <div class="ports-grid" id="portResults"></div>
+  </section>
+</main>
+
+<!-- Modal adicionar/monitorizar -->
+<div class="modal-bg" id="modal">
+  <div class="modal">
+    <h3 id="mTitle">Adicionar dispositivo</h3>
+    <div class="field"><label>Nome</label><input id="mName" placeholder="ex.: Router da sala"></div>
+    <div class="field"><label>Endereço IP</label><input id="mIP" placeholder="192.168.1.50"></div>
+    <div class="field"><label>Endereço MAC <span class="muted">(opcional — obtido automaticamente a partir do IP)</span></label><input id="mMAC" placeholder="AA:BB:CC:DD:EE:FF" class="mono"></div>
+    <div class="field"><label>Ping a cada (segundos)</label><input id="mInterval" type="number" min="1" value="5"></div>
+    <div class="row">
+      <button class="btn" id="mCancel">Cancelar</button>
+      <button class="btn primary" id="mSave">Guardar</button>
+    </div>
+  </div>
+</div>
+<div class="toast" id="toast"></div>
+
+<script>
+const TOKEN = new URLSearchParams(location.search).get('t') || '';
+let COMMON_PORTS = '';
+
+async function api(method, path, body) {
+  const r = await fetch(path, {
+    method, headers: { 'X-Token': TOKEN, 'Content-Type': 'application/json' },
+    body: body ? JSON.stringify(body) : undefined
+  });
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(j.error || ('Erro ' + r.status));
+  return j;
+}
+const $ = s => document.querySelector(s);
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+
+function toast(msg, ok) {
+  const t = $('#toast');
+  t.textContent = msg; t.className = 'toast' + (ok ? ' ok' : ''); t.style.display = 'block';
+  clearTimeout(t._h); t._h = setTimeout(() => t.style.display = 'none', 3500);
+}
+
+function ago(iso) {
+  if (!iso || iso.startsWith('0001')) return '—';
+  const s = Math.max(0, Math.round((Date.now() - new Date(iso)) / 1000));
+  if (s < 5) return 'agora';
+  if (s < 60) return `há ${s} s`;
+  if (s < 3600) return `há ${Math.floor(s/60)} min`;
+  if (s < 86400) return `há ${Math.floor(s/3600)} h ${Math.floor(s%3600/60)} min`;
+  return new Date(iso).toLocaleString('pt-PT');
+}
+function dur(iso) {
+  if (!iso || iso.startsWith('0001')) return '—';
+  let s = Math.max(0, Math.round((Date.now() - new Date(iso)) / 1000));
+  const d = Math.floor(s/86400); s %= 86400;
+  const h = Math.floor(s/3600); s %= 3600;
+  const m = Math.floor(s/60); s %= 60;
+  if (d) return `${d}d ${h}h`;
+  if (h) return `${h}h ${m}m`;
+  if (m) return `${m}m ${s}s`;
+  return `${s}s`;
+}
+const rttTxt = v => v > 0 ? (v < 1 ? '<1 ms' : Math.round(v) + ' ms') : '—';
+const STATUS_TXT = { up: 'Online', down: 'Offline', unknown: 'A verificar…', paused: 'Em pausa' };
+
+// ---------- Tabs ----------
+document.querySelectorAll('nav button').forEach(b => b.onclick = () => {
+  document.querySelectorAll('nav button').forEach(x => x.classList.toggle('active', x === b));
+  document.querySelectorAll('section').forEach(s => s.classList.toggle('active', s.id === 'tab-' + b.dataset.tab));
+});
+function showTab(name) { document.querySelector(`nav button[data-tab="${name}"]`).click(); }
+
+// ---------- Heartbeat ----------
+setInterval(() => api('POST', '/api/heartbeat').catch(() => {}), 3000);
+api('POST', '/api/heartbeat').catch(() => {});
+
+// ---------- Monitorização ----------
+const rows = new Map(); // mac -> {tr, lastCheck}
+let devices = [];
+
+async function refreshDevices() {
+  try { devices = await api('GET', '/api/devices'); } catch (e) { return; }
+  const tbody = $('#devTable tbody');
+  const seen = new Set();
+  let up = 0, down = 0;
+  devices.forEach((d, idx) => {
+    seen.add(d.mac);
+    if (d.status === 'up') up++; else if (d.status === 'down') down++;
+    let r = rows.get(d.mac);
+    if (!r) {
+      const tr = document.createElement('tr');
+      tr.className = 'dev'; tr.dataset.mac = d.mac;
+      tr.innerHTML = `
+        <td><span class="drag" draggable="true" title="Arrastar para reordenar">⋮⋮</span><span class="dot"></span></td>
+        <td><input class="name-input" spellcheck="false"><div class="status-text muted" style="font-size:12px;padding-left:9px"></div></td>
+        <td><input class="ip-input mono" spellcheck="false"></td>
+        <td class="mono muted mac"></td>
+        <td style="white-space:nowrap"><input type="number" class="num interval" min="1"> <span class="muted">s</span></td>
+        <td class="rtt mono"></td>
+        <td class="since muted"></td>
+        <td class="seen muted"></td>
+        <td><div class="actions">
+          <button class="btn small toggle"></button>
+          <button class="btn small portsBtn">Portas</button>
+          <button class="btn small danger del" title="Remover">✕</button>
+        </div></td>`;
+      const nameI = tr.querySelector('.name-input'), ipI = tr.querySelector('.ip-input'), intI = tr.querySelector('.interval');
+      const commit = (field, input, conv = v => v) => async () => {
+        const cur = devices.find(x => x.mac === d.mac); if (!cur) return;
+        const v = conv(input.value);
+        if (v === cur[field]) return;
+        try { await api('POST', '/api/devices/update', { mac: d.mac, [field]: v }); toast('Guardado', true); refreshDevices(); }
+        catch (e) { toast(e.message); input.value = cur[field]; }
+      };
+      for (const [f, el, conv] of [['name', nameI], ['ip', ipI], ['interval', intI, v => Math.max(1, parseInt(v) || 5)]]) {
+        el.addEventListener('change', commit(f, el, conv));
+        el.addEventListener('keydown', e => { if (e.key === 'Enter') el.blur(); if (e.key === 'Escape') { el.value = devices.find(x => x.mac === d.mac)?.[f] ?? ''; el.blur(); } });
+      }
+      tr.querySelector('.toggle').onclick = async () => {
+        const cur = devices.find(x => x.mac === d.mac);
+        await api('POST', '/api/devices/update', { mac: d.mac, enabled: !cur.enabled }).catch(e => toast(e.message));
+        refreshDevices();
+      };
+      tr.querySelector('.portsBtn').onclick = () => {
+        const cur = devices.find(x => x.mac === d.mac);
+        $('#portIP').value = cur.ip; showTab('ports');
+      };
+      tr.querySelector('.del').onclick = async () => {
+        const cur = devices.find(x => x.mac === d.mac);
+        if (!confirm(`Remover "${cur.name}" (${cur.mac}) da lista?`)) return;
+        await api('POST', '/api/devices/delete', { mac: d.mac }).catch(e => toast(e.message));
+        refreshDevices();
+      };
+      setupDrag(tr);
+      r = { tr, lastCheck: '' };
+      rows.set(d.mac, r);
+    }
+    const tr = r.tr;
+    if (tbody.children[idx] !== tr) tbody.insertBefore(tr, tbody.children[idx] || null);
+    tr.className = 'dev ' + d.status;
+    const dot = tr.querySelector('.dot');
+    dot.className = 'dot ' + d.status;
+    if (d.lastCheck !== r.lastCheck && r.lastCheck) { void dot.offsetWidth; dot.classList.add('pulse'); }
+    r.lastCheck = d.lastCheck;
+    const setIfIdle = (sel, v) => { const el = tr.querySelector(sel); if (document.activeElement !== el) el.value = v; };
+    setIfIdle('.name-input', d.name);
+    setIfIdle('.ip-input', d.ip);
+    setIfIdle('.interval', d.interval);
+    const st = tr.querySelector('.status-text');
+    st.className = 'status-text ' + d.status; st.textContent = STATUS_TXT[d.status] || d.status;
+    tr.querySelector('.mac').textContent = d.mac;
+    tr.querySelector('.rtt').textContent = d.status === 'up' ? rttTxt(d.rtt) : '—';
+    tr.querySelector('.since').textContent = d.status === 'unknown' ? '—' : dur(d.since);
+    tr.querySelector('.seen').textContent = d.status === 'up' ? 'agora' : ago(d.lastSeen);
+    tr.querySelector('.toggle').textContent = d.enabled ? 'Pausar' : 'Retomar';
+  });
+  for (const [mac, r] of rows) if (!seen.has(mac)) { r.tr.remove(); rows.delete(mac); }
+  $('#devEmpty').style.display = devices.length ? 'none' : 'block';
+  $('#devTable').style.display = devices.length ? '' : 'none';
+  $('#summary').innerHTML = devices.length
+    ? `<span><span class="dot small up"></span> <b>${up}</b> online</span><span><span class="dot small down"></span> <b>${down}</b> offline</span>`
+    : '';
+}
+setInterval(refreshDevices, 1000);
+refreshDevices();
+
+// Reordenar por arrastar
+let dragTr = null;
+function setupDrag(tr) {
+  const h = tr.querySelector('.drag');
+  h.addEventListener('dragstart', e => { dragTr = tr; tr.classList.add('dragging'); e.dataTransfer.effectAllowed = 'move'; });
+  h.addEventListener('dragend', async () => {
+    tr.classList.remove('dragging'); dragTr = null;
+    const macs = [...document.querySelectorAll('#devTable tbody tr')].map(x => x.dataset.mac);
+    await api('POST', '/api/devices/reorder', { macs }).catch(() => {});
+  });
+  tr.addEventListener('dragover', e => {
+    if (!dragTr || dragTr === tr) return;
+    e.preventDefault();
+    const rect = tr.getBoundingClientRect();
+    tr.parentNode.insertBefore(dragTr, e.clientY < rect.top + rect.height / 2 ? tr : tr.nextSibling);
+  });
+}
+
+$('#btnAllInterval').onclick = async () => {
+  const v = Math.max(1, parseInt($('#allInterval').value) || 5);
+  await api('POST', '/api/devices/interval', { interval: v }).then(() => toast(`Todos os dispositivos: ping a cada ${v} s`, true)).catch(e => toast(e.message));
+  refreshDevices();
+};
+
+// Modal
+function openModal({ title = 'Adicionar dispositivo', name = '', ip = '', mac = '' } = {}) {
+  $('#mTitle').textContent = title;
+  $('#mName').value = name; $('#mIP').value = ip; $('#mMAC').value = mac;
+  $('#mInterval').value = $('#allInterval').value || 5;
+  $('#mMAC').readOnly = !!mac;
+  $('#modal').classList.add('show');
+  setTimeout(() => { $('#mName').focus(); $('#mName').select(); }, 30);
+}
+const closeModal = () => $('#modal').classList.remove('show');
+$('#btnAdd').onclick = () => openModal();
+$('#mCancel').onclick = closeModal;
+$('#modal').addEventListener('click', e => { if (e.target.id === 'modal') closeModal(); });
+$('#modal').addEventListener('keydown', e => { if (e.key === 'Enter') $('#mSave').click(); if (e.key === 'Escape') closeModal(); });
+$('#mSave').onclick = async () => {
+  const btn = $('#mSave'); btn.disabled = true; btn.textContent = 'A guardar…';
+  try {
+    const d = await api('POST', '/api/devices', {
+      name: $('#mName').value, ip: $('#mIP').value, mac: $('#mMAC').value,
+      interval: parseInt($('#mInterval').value) || 5
+    });
+    closeModal(); toast(`"${d.name}" adicionado à monitorização`, true);
+    refreshDevices(); renderScan(lastScan);
+  } catch (e) { toast(e.message); }
+  btn.disabled = false; btn.textContent = 'Guardar';
+};
+
+// ---------- Scanner IP ----------
+let lastScan = null, scanTimer = null;
+async function loadInfo() {
+  const info = await api('GET', '/api/info');
+  COMMON_PORTS = info.commonPorts;
+  $('#portList').value = COMMON_PORTS;
+  const sel = $('#subnetSel');
+  sel.innerHTML = info.subnets.map(s => `<option value="${esc(s.range)}">${esc(s.cidr)} — ${esc(s.interface)} (${esc(s.ip)})</option>`).join('')
+    + '<option value="">Personalizado…</option>';
+  if (info.subnets.length) $('#scanRange').value = info.subnets[0].range;
+  sel.onchange = () => { if (sel.value) $('#scanRange').value = sel.value; else $('#scanRange').focus(); };
+}
+
+$('#btnScan').onclick = async () => {
+  if (lastScan?.running) { await api('POST', '/api/scan/stop').catch(() => {}); return; }
+  try { await api('POST', '/api/scan', { range: $('#scanRange').value }); pollScan(); }
+  catch (e) { toast(e.message); }
+};
+async function pollScan() {
+  clearTimeout(scanTimer);
+  try { lastScan = await api('GET', '/api/scan'); renderScan(lastScan); } catch (e) {}
+  if (lastScan?.running) scanTimer = setTimeout(pollScan, 400);
+}
+function renderScan(s) {
+  if (!s) return;
+  $('#btnScan').textContent = s.running ? 'Parar' : 'Procurar';
+  $('#btnScan').classList.toggle('primary', !s.running);
+  $('#scanBar').style.width = s.total ? (100 * s.done / s.total) + '%' : '0';
+  $('#scanInfo').textContent = s.total ? `${s.done}/${s.total} IPs · ${s.results.length} encontrados` : '';
+  const mon = s.monitored || {};
+  // actualiza mapa de monitorizados com a lista actual
+  devices.forEach(d => mon[d.mac] = d.name);
+  for (const k of Object.keys(mon)) if (!devices.find(d => d.mac === k)) delete mon[k];
+  $('#scanEmpty').style.display = s.results.length || s.running ? 'none' : 'block';
+  $('#scanTable').style.display = s.results.length ? '' : 'none';
+  $('#scanTable tbody').innerHTML = s.results.map(h => `
+    <tr>
+      <td><span class="dot small ${h.ping ? 'up' : 'down'}" title="${h.ping ? 'Responde ao ping' : 'Não responde ao ping (encontrado por ARP)'}"></span></td>
+      <td class="mono">${esc(h.ip)} ${h.self ? '<span class="tag">este PC</span>' : ''}</td>
+      <td>${esc(h.hostname) || '<span class="muted">—</span>'}</td>
+      <td class="mono">${esc(h.mac) || '<span class="muted">—</span>'}</td>
+      <td class="mono">${h.ping ? rttTxt(h.rtt) : '—'}</td>
+      <td><div class="actions">
+        ${h.mac ? (mon[h.mac] !== undefined
+            ? `<span class="tag green">✓ ${esc(mon[h.mac])}</span>`
+            : `<button class="btn small primary" data-add="${esc(h.ip)}" data-mac="${esc(h.mac)}" data-name="${esc(h.hostname.split('.')[0])}">+ Monitorizar</button>`)
+          : ''}
+        <button class="btn small" data-ports="${esc(h.ip)}">Portas</button>
+      </div></td>
+    </tr>`).join('');
+}
+$('#scanTable').addEventListener('click', e => {
+  const b = e.target.closest('button'); if (!b) return;
+  if (b.dataset.add) openModal({ title: 'Monitorizar dispositivo', ip: b.dataset.add, mac: b.dataset.mac, name: b.dataset.name || b.dataset.add });
+  if (b.dataset.ports) { $('#portIP').value = b.dataset.ports; showTab('ports'); }
+});
+
+// ---------- Scanner de portas ----------
+let lastPorts = null, portTimer = null;
+$('#portPreset').onchange = () => {
+  const v = $('#portPreset').value;
+  if (v === 'common') $('#portList').value = COMMON_PORTS;
+  else if (v === 'custom') { $('#portList').value = ''; $('#portList').focus(); }
+  else $('#portList').value = v;
+};
+$('#portList').addEventListener('input', () => $('#portPreset').value = 'custom');
+$('#btnPorts').onclick = async () => {
+  if (lastPorts?.running) { await api('POST', '/api/ports/stop').catch(() => {}); return; }
+  try {
+    await api('POST', '/api/ports', { ip: $('#portIP').value, ports: $('#portList').value, timeout: parseInt($('#portTimeout').value) || 600 });
+    pollPorts();
+  } catch (e) { toast(e.message); }
+};
+async function pollPorts() {
+  clearTimeout(portTimer);
+  try { lastPorts = await api('GET', '/api/ports'); renderPorts(lastPorts); } catch (e) {}
+  if (lastPorts?.running) portTimer = setTimeout(pollPorts, 300);
+}
+function renderPorts(p) {
+  $('#btnPorts').textContent = p.running ? 'Parar' : 'Analisar';
+  $('#btnPorts').classList.toggle('primary', !p.running);
+  $('#portBar').style.width = p.total ? (100 * p.done / p.total) + '%' : '0';
+  if (!p.total) return;
+  $('#portInfo').textContent = `${p.ip}: ${p.done}/${p.total} portas · ${p.open.length} abertas · ${p.elapsed.toFixed(1)} s` + (p.running ? '' : ' — concluído');
+  $('#portResults').innerHTML = p.open.length ? p.open.map(o => {
+    const web = [80, 81, 3000, 5000, 8000, 8008, 8080, 8081, 8888, 9000].includes(o.port) ? 'http' : [443, 8443, 9443].includes(o.port) ? 'https' : '';
+    return `<div class="port"><div><b>${o.port}</b> <span class="muted">/tcp</span><div class="muted" style="font-size:12px">${esc(o.service) || 'desconhecido'}</div></div>
+      ${web ? `<a href="${web}://${esc(p.ip)}:${o.port}/" target="_blank">abrir ↗</a>` : '<span class="tag green">aberta</span>'}</div>`;
+  }).join('') : (p.running ? '' : '<div class="empty" style="grid-column:1/-1">Nenhuma porta aberta encontrada.</div>');
+}
+
+loadInfo().then(() => { pollScan(); pollPorts(); }).catch(e => toast(e.message));
+</script>
+</body>
+</html>
