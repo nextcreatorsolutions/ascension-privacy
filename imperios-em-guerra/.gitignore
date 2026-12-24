@@ -1,0 +1,5 @@
+node_modules/
+dist/
+app/jogo.js
+app/assets/*
+!app/assets/icone.png

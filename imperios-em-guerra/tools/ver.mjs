@@ -1,0 +1,8 @@
+import {createRequire} from 'module';import http from 'http';import fs from 'fs';import path from 'path';
+const {chromium}=createRequire(import.meta.url)('playwright');const [,,saida,query='',roteiro='',w='1280',h='720']=process.argv;
+const T={'.html':'text/html','.js':'text/javascript','.css':'text/css','.json':'application/json','.svg':'image/svg+xml','.png':'image/png','.jpg':'image/jpeg','.woff2':'font/woff2'};
+const s=http.createServer((q,r)=>{const f='app'+decodeURIComponent(q.url.split('?')[0]);fs.readFile(f,(e,d)=>{r.writeHead(e?404:200,{'content-type':T[path.extname(f)]||''});r.end(d)})}).listen(0);
+const b=await chromium.launch({args:['--use-gl=angle','--use-angle=swiftshader','--enable-unsafe-swiftshader','--ignore-gpu-blocklist']});const p=await b.newPage({viewport:{width:+w,height:+h}});p.on('console',m=>/error|warn/.test(m.type())&&!/GPU stall|swiftshader/i.test(m.text())&&console.log('>',m.text().slice(0,1500)));p.on('pageerror',e=>console.log('ERRO',e.stack.slice(0,900)));
+await p.goto(`http://localhost:${s.address().port}/index.html?${query}`);await p.waitForFunction(()=>document.querySelector('#carregar').classList.contains('f')||/possível/.test(document.querySelector('#cgt').textContent),null,{timeout:50000});
+const foto=n=>p.screenshot({path:`${saida}-${n}.png`,timeout:50000});await p.waitForTimeout(500);if(roteiro){await (new Function('p','foto','espera','return (async()=>{'+roteiro+'})()'))(p,foto,ms=>p.waitForTimeout(ms))}else{await p.waitForTimeout(2500);await foto(0)}
+console.log(JSON.stringify(await p.evaluate(()=>jogoEstado())));await b.close();s.close();process.exit()
