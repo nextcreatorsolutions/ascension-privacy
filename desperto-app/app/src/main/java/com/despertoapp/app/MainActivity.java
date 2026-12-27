@@ -560,7 +560,7 @@ public class MainActivity extends Activity {
     }
 
     static String human(long ms) {
-        long m = Math.max(0, ms) / 60000, d = m / 1440, h = (m % 1440) / 60, mi = m % 60;
+        long m = (Math.max(0, ms) + 30000) / 60000, d = m / 1440, h = (m % 1440) / 60, mi = m % 60;
         if (d > 0) return d + "d " + h + "h";
         if (h > 0) return h + "h " + mi + "m";
         return mi + "m";
