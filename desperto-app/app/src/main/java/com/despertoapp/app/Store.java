@@ -70,4 +70,21 @@ final class Store {
     }
 
     void clearHistory() { p.edit().putString("history", "[]").apply(); }
+
+    /** Changes the start/end of a finished journey; the level reached is recalculated. */
+    void updateJourney(int index, long start, long end) {
+        JSONArray h = history();
+        JSONObject o = h.optJSONObject(index);
+        if (o == null) return;
+        try {
+            o.put("start", start).put("end", end).put("level", Levels.levelFor(Math.max(0, end - start)));
+        } catch (JSONException ignored) {}
+        p.edit().putString("history", h.toString()).apply();
+    }
+
+    void deleteJourney(int index) {
+        JSONArray h = history(), out = new JSONArray();
+        for (int i = 0; i < h.length(); i++) if (i != index) out.put(h.opt(i));
+        p.edit().putString("history", out.toString()).apply();
+    }
 }

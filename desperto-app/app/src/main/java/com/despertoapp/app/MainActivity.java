@@ -335,6 +335,8 @@ public class MainActivity extends Activity {
             c.addView(tv("▶ Jornada atual", 15, GOOD, true));
             c.addView(tv("Desde " + df.format(new Date(store.start())), 13, MUTED, false));
             c.addView(tv(human(System.currentTimeMillis() - store.start()), 16, TEXT, true));
+            space(c, 8);
+            c.addView(button("✏️  Mudar data de início", 0, ACCENT, v -> pickStart()));
         }
         JSONArray h = store.history();
         if (h.length() == 0) {
@@ -351,6 +353,13 @@ public class MainActivity extends Activity {
             c.addView(tv(L.icon + "  " + human(e - s), 16, TEXT, true));
             c.addView(tv(df.format(new Date(s)) + " → " + df.format(new Date(e)), 12, MUTED, false));
             c.addView(tv("Nível atingido: " + L.name, 13, ACCENT, false));
+            c.addView(tv("Toca para editar ou apagar", 11, MUTED, false));
+            final int idx = i;
+            c.setOnClickListener(v -> editJourney(idx, s, e));
+        }
+        if (h.length() > 0) {
+            space(page, 4);
+            page.addView(tv("Toca numa jornada para mudar o início, o fim, ou para a apagar.", 12, MUTED, false));
         }
         space(page, 10);
         page.addView(button("Apagar histórico", 0, DANGER, v -> new AlertDialog.Builder(this)
@@ -406,7 +415,7 @@ public class MainActivity extends Activity {
         LinearLayout j = card(page);
         j.addView(tv("Jornada", 16, ACCENT, true));
         space(j, 6);
-        j.addView(button("Corrigir data de início", 0, ACCENT, v -> pickStart()));
+        j.addView(button("Mudar data de início da jornada", 0, ACCENT, v -> pickStart()));
         space(j, 6);
         j.addView(button("Ver tutorial", 0, ACCENT, v -> showTutorial(false)));
 
@@ -445,24 +454,70 @@ public class MainActivity extends Activity {
                 .setNegativeButton("Cancelar", null).show();
     }
 
-    private void pickStart() {
+    interface TimeCallback { void onPicked(long t); }
+
+    /** Date picker then time picker; the result is never in the future. */
+    private void pickDateTime(long initial, String title, long minDate, TimeCallback cb) {
         Calendar cal = Calendar.getInstance();
-        if (store.start() > 0) cal.setTimeInMillis(store.start());
+        cal.setTimeInMillis(initial);
         DatePickerDialog dp = new DatePickerDialog(this, (v, y, m, d) -> {
             cal.set(y, m, d);
             new TimePickerDialog(this, (tp, hh, mm) -> {
                 cal.set(Calendar.HOUR_OF_DAY, hh);
                 cal.set(Calendar.MINUTE, mm);
                 cal.set(Calendar.SECOND, 0);
-                long t = Math.min(cal.getTimeInMillis(), System.currentTimeMillis());
-                store.setStart(t);
-                Notifier.scheduleAll(this);
-                show(tab);
+                cal.set(Calendar.MILLISECOND, 0);
+                cb.onPicked(Math.min(cal.getTimeInMillis(), System.currentTimeMillis()));
             }, cal.get(Calendar.HOUR_OF_DAY), cal.get(Calendar.MINUTE), true).show();
         }, cal.get(Calendar.YEAR), cal.get(Calendar.MONTH), cal.get(Calendar.DAY_OF_MONTH));
         dp.getDatePicker().setMaxDate(System.currentTimeMillis());
-        dp.setTitle("Quando bebeste o último café?");
+        if (minDate > 0) dp.getDatePicker().setMinDate(minDate);
+        dp.setTitle(title);
         dp.show();
+    }
+
+    private void pickStart() {
+        long init = store.start() > 0 ? store.start() : System.currentTimeMillis();
+        pickDateTime(init, "Quando bebeste o último café?", 0, t -> {
+            store.setStart(t);
+            Notifier.scheduleAll(this);
+            show(tab);
+            Toast.makeText(this, "Início da jornada: " + DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT).format(new Date(t)), Toast.LENGTH_SHORT).show();
+        });
+    }
+
+    private void editJourney(int idx, long s, long e) {
+        DateFormat df = DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT);
+        String[] opts = {"Mudar início (" + df.format(new Date(s)) + ")", "Mudar fim (" + df.format(new Date(e)) + ")", "Apagar esta jornada"};
+        new AlertDialog.Builder(this)
+                .setTitle("Jornada de " + human(e - s))
+                .setItems(opts, (d, which) -> {
+                    if (which == 0) {
+                        pickDateTime(s, "Início da jornada", 0, t -> {
+                            if (t >= e) { invalid("O início tem de ser antes do fim."); return; }
+                            store.updateJourney(idx, t, e);
+                            show(2);
+                        });
+                    } else if (which == 1) {
+                        pickDateTime(e, "Fim da jornada", s, t -> {
+                            if (t <= s) { invalid("O fim tem de ser depois do início."); return; }
+                            if (store.start() > 0 && t > store.start()) { invalid("O fim não pode ser depois do início da jornada atual."); return; }
+                            store.updateJourney(idx, s, t);
+                            show(2);
+                        });
+                    } else {
+                        new AlertDialog.Builder(this)
+                                .setTitle("Apagar jornada?")
+                                .setMessage(human(e - s) + "\n" + df.format(new Date(s)) + " → " + df.format(new Date(e)))
+                                .setPositiveButton("Apagar", (d2, w2) -> { store.deleteJourney(idx); show(2); })
+                                .setNegativeButton("Cancelar", null).show();
+                    }
+                })
+                .setNegativeButton("Fechar", null).show();
+    }
+
+    private void invalid(String msg) {
+        new AlertDialog.Builder(this).setTitle("Data inválida").setMessage(msg).setPositiveButton("OK", null).show();
     }
 
     // ---------------------------------------------------------------- tutorial & permissions
