@@ -21,5 +21,6 @@ public class AlarmReceiver extends BroadcastReceiver {
             }
         }
         Notifier.scheduleAll(c);
+        CoffeeWidget.updateAll(c);
     }
 }

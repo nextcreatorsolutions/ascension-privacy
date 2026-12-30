@@ -10,6 +10,9 @@ App Android (Java, sem bibliotecas externas) para deixar de beber café, no esti
 - Botão "Bebi café" que guarda a série no histórico e recomeça.
 - Linha do tempo da abstinência ("O que esperar").
 - Lembrete diário à hora escolhida (sobrevive a reinícios do telemóvel).
+- Widget para o ecrã inicial: dias sem café e o nível atual.
+- Tocar no tempo do ecrã inicial edita o início da jornada atual. Se intersetar a jornada anterior, pede confirmação e, com OK, ajusta o fim dessa jornada para 1 minuto antes.
+- Histórico: editar o início/fim ou apagar cada jornada. As jornadas nunca se podem sobrepor.
 - Tutorial inicial. Todos os dados ficam só no dispositivo.
 
 ## Compilar

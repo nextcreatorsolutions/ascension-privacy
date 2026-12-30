@@ -104,6 +104,7 @@ public class MainActivity extends Activity {
     @Override protected void onPause() {
         super.onPause();
         handler.removeCallbacks(tick);
+        CoffeeWidget.updateAll(this);
     }
 
     // ---------------------------------------------------------------- navigation
@@ -179,8 +180,10 @@ public class MainActivity extends Activity {
         tTimer = tv("", 30, TEXT, true); tTimer.setGravity(Gravity.CENTER);
         tTimer.setTypeface(Typeface.create("sans-serif-condensed", Typeface.BOLD));
         TextView sub = tv("sem café", 13, MUTED, false); sub.setGravity(Gravity.CENTER);
-        center.addView(tLevelIcon); center.addView(tLevelName); center.addView(tTimer); center.addView(sub);
+        TextView hint = tv("✏️ toca para editar o início", 11, MUTED, false); hint.setGravity(Gravity.CENTER);
+        center.addView(tLevelIcon); center.addView(tLevelName); center.addView(tTimer); center.addView(sub); center.addView(hint);
         ringBox.addView(center, new FrameLayout.LayoutParams(-2, -2, Gravity.CENTER));
+        ringBox.setOnClickListener(v -> pickStart());
         page.addView(ringBox, new LinearLayout.LayoutParams(-1, dp(280)));
         tNext = tv("", 14, MUTED, false);
         tNext.setGravity(Gravity.CENTER);
@@ -353,13 +356,17 @@ public class MainActivity extends Activity {
             c.addView(tv(L.icon + "  " + human(e - s), 16, TEXT, true));
             c.addView(tv(df.format(new Date(s)) + " → " + df.format(new Date(e)), 12, MUTED, false));
             c.addView(tv("Nível atingido: " + L.name, 13, ACCENT, false));
-            c.addView(tv("Toca para editar ou apagar", 11, MUTED, false));
             final int idx = i;
-            c.setOnClickListener(v -> editJourney(idx, s, e));
-        }
-        if (h.length() > 0) {
-            space(page, 4);
-            page.addView(tv("Toca numa jornada para mudar o início, o fim, ou para a apagar.", 12, MUTED, false));
+            space(c, 8);
+            LinearLayout acts = row(c);
+            TextView ed = button("✏️ Editar", 0, ACCENT, v -> editJourney(idx, s, e));
+            TextView del = button("🗑️ Apagar", 0, DANGER, v -> confirmDelete(idx, s, e));
+            ed.setPadding(dp(8), dp(9), dp(8), dp(9));
+            del.setPadding(dp(8), dp(9), dp(8), dp(9));
+            LinearLayout.LayoutParams l1 = new LinearLayout.LayoutParams(0, -2, 1), l2 = new LinearLayout.LayoutParams(0, -2, 1);
+            l1.rightMargin = dp(5); l2.leftMargin = dp(5);
+            acts.addView(ed, l1);
+            acts.addView(del, l2);
         }
         space(page, 10);
         page.addView(button("Apagar histórico", 0, DANGER, v -> new AlertDialog.Builder(this)
@@ -476,48 +483,104 @@ public class MainActivity extends Activity {
         dp.show();
     }
 
-    private void pickStart() {
-        long init = store.start() > 0 ? store.start() : System.currentTimeMillis();
-        pickDateTime(init, "Quando bebeste o último café?", 0, t -> {
-            store.setStart(t);
-            Notifier.scheduleAll(this);
-            show(tab);
-            Toast.makeText(this, "Início da jornada: " + DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT).format(new Date(t)), Toast.LENGTH_SHORT).show();
+    private static DateFormat fmt() { return DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT); }
+
+    private void pickStart() { pickStart(store.start() > 0 ? store.start() : System.currentTimeMillis()); }
+
+    /**
+     * Changes the start of the current journey. If it would overlap the previous journey, asks first;
+     * on OK the previous journey is made to end 1 minute before the new start.
+     */
+    private void pickStart(long initial) {
+        pickDateTime(initial, "Quando bebeste o último café?", 0, t -> {
+            java.util.List<Integer> hit = store.endingAfter(t);
+            if (hit.isEmpty()) { applyStart(t); return; }
+            JSONArray h = store.history();
+            int prev = hit.get(hit.size() - 1); // history is sorted, so this is the latest journey
+            JSONObject o = h.optJSONObject(prev);
+            long ps = o.optLong("start"), pe = o.optLong("end"), newEnd = t - 60_000;
+            if (hit.size() > 1 || newEnd <= ps) {
+                new AlertDialog.Builder(this)
+                        .setTitle("Sobrepõe outras jornadas")
+                        .setMessage("Com início em " + fmt().format(new Date(t)) + ", a jornada atual cobriria "
+                                + (hit.size() > 1 ? hit.size() + " jornadas anteriores" : "toda a jornada anterior")
+                                + ". Escolhe outra data, ou apaga primeiro essas jornadas no Histórico.")
+                        .setPositiveButton("Editar", (d, w) -> pickStart(t))
+                        .setNegativeButton("Cancelar", null).show();
+                return;
+            }
+            new AlertDialog.Builder(this)
+                    .setTitle("Interseta a jornada anterior")
+                    .setMessage("A jornada anterior foi de " + fmt().format(new Date(ps)) + " a " + fmt().format(new Date(pe)) + ".\n\n"
+                            + "Se carregares em OK, o fim dela passa para " + fmt().format(new Date(newEnd))
+                            + " (1 minuto antes do novo início).")
+                    .setPositiveButton("OK", (d, w) -> {
+                        store.updateJourney(prev, ps, newEnd);
+                        applyStart(t);
+                    })
+                    .setNegativeButton("Editar", (d, w) -> pickStart(t))
+                    .show();
         });
     }
 
+    private void applyStart(long t) {
+        store.setStart(t);
+        Notifier.scheduleAll(this);
+        show(tab);
+        Toast.makeText(this, "Início da jornada: " + fmt().format(new Date(t)), Toast.LENGTH_SHORT).show();
+    }
+
     private void editJourney(int idx, long s, long e) {
-        DateFormat df = DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT);
-        String[] opts = {"Mudar início (" + df.format(new Date(s)) + ")", "Mudar fim (" + df.format(new Date(e)) + ")", "Apagar esta jornada"};
+        String[] opts = {"Mudar início (" + fmt().format(new Date(s)) + ")", "Mudar fim (" + fmt().format(new Date(e)) + ")"};
         new AlertDialog.Builder(this)
-                .setTitle("Jornada de " + human(e - s))
+                .setTitle("Editar jornada de " + human(e - s))
                 .setItems(opts, (d, which) -> {
-                    if (which == 0) {
-                        pickDateTime(s, "Início da jornada", 0, t -> {
-                            if (t >= e) { invalid("O início tem de ser antes do fim."); return; }
-                            store.updateJourney(idx, t, e);
-                            show(2);
-                        });
-                    } else if (which == 1) {
-                        pickDateTime(e, "Fim da jornada", s, t -> {
-                            if (t <= s) { invalid("O fim tem de ser depois do início."); return; }
-                            if (store.start() > 0 && t > store.start()) { invalid("O fim não pode ser depois do início da jornada atual."); return; }
-                            store.updateJourney(idx, s, t);
-                            show(2);
-                        });
-                    } else {
-                        new AlertDialog.Builder(this)
-                                .setTitle("Apagar jornada?")
-                                .setMessage(human(e - s) + "\n" + df.format(new Date(s)) + " → " + df.format(new Date(e)))
-                                .setPositiveButton("Apagar", (d2, w2) -> { store.deleteJourney(idx); show(2); })
-                                .setNegativeButton("Cancelar", null).show();
-                    }
+                    if (which == 0) editStart(idx, s, e, s);
+                    else editEnd(idx, s, e, e);
                 })
                 .setNegativeButton("Fechar", null).show();
     }
 
-    private void invalid(String msg) {
-        new AlertDialog.Builder(this).setTitle("Data inválida").setMessage(msg).setPositiveButton("OK", null).show();
+    private void editStart(int idx, long s, long e, long initial) {
+        pickDateTime(initial, "Início da jornada", 0, t -> {
+            if (t >= e) { invalid("O início tem de ser antes do fim.", () -> editStart(idx, s, e, t)); return; }
+            int o = store.overlap(t, e, idx);
+            if (o != Store.NONE) { invalid(overlapMsg(o), () -> editStart(idx, s, e, t)); return; }
+            store.updateJourney(idx, t, e);
+            show(2);
+        });
+    }
+
+    private void editEnd(int idx, long s, long e, long initial) {
+        pickDateTime(initial, "Fim da jornada", s, t -> {
+            if (t <= s) { invalid("O fim tem de ser depois do início.", () -> editEnd(idx, s, e, t)); return; }
+            int o = store.overlap(s, t, idx);
+            if (o != Store.NONE) { invalid(overlapMsg(o), () -> editEnd(idx, s, e, t)); return; }
+            store.updateJourney(idx, s, t);
+            show(2);
+        });
+    }
+
+    private String overlapMsg(int o) {
+        if (o == Store.CURRENT)
+            return "As horas sobrepõem-se à jornada atual, que começou a " + fmt().format(new Date(store.start())) + ".";
+        JSONObject j = store.history().optJSONObject(o);
+        return "As horas sobrepõem-se à jornada de " + fmt().format(new Date(j.optLong("start")))
+                + " a " + fmt().format(new Date(j.optLong("end"))) + ". As jornadas não se podem sobrepor.";
+    }
+
+    private void confirmDelete(int idx, long s, long e) {
+        new AlertDialog.Builder(this)
+                .setTitle("Apagar esta jornada?")
+                .setMessage(human(e - s) + "\n" + fmt().format(new Date(s)) + " → " + fmt().format(new Date(e)))
+                .setPositiveButton("Apagar", (d, w) -> { store.deleteJourney(idx); show(2); })
+                .setNegativeButton("Cancelar", null).show();
+    }
+
+    private void invalid(String msg, Runnable retry) {
+        new AlertDialog.Builder(this).setTitle("Data inválida").setMessage(msg)
+                .setPositiveButton("Editar", (d, w) -> retry.run())
+                .setNegativeButton("Cancelar", null).show();
     }
 
     // ---------------------------------------------------------------- tutorial & permissions
